@@ -81,6 +81,8 @@ bool gMchSaved;
 int gHwpApplied, gPlApplied, gHwpCheck = 60, gEppApplied = -1;
 uint32_t gRewrites, gHwpPasses, gHwpLastPass;
 IOACPIPlatformDevice *gGzfd;
+bool gGzfdAbsent;
+uint8_t gGzfdMisses;
 int gFanApplied, gFanRpm1, gFanRpm2, gFanState = -1, gFanHot, gFanCool, gFanRescue, gCurveTouched;
 unsigned gTicks;
 int gSched = 1, gSchedApplied;
@@ -231,12 +233,25 @@ int pkgTempC() {
     return (int)((tt >> 16) & 0xFF) - (int)((ts >> 16) & 0x7F);
 }
 
+bool ensureGzfd() {
+    if (gGzfd) return true;
+    if (gGzfdAbsent) return false;
+    IORegistryEntry *entry = IORegistryEntry::fromPath("IOACPIPlane:/_SB/GZFD");
+    gGzfd = OSDynamicCast(IOACPIPlatformDevice, entry);
+    if (!gGzfd) {
+        OSSafeReleaseNULL(entry);
+        if (++gGzfdMisses >= 3) {
+            gGzfdAbsent = true;
+            SYSLOG("lcp", "ACPI \\_SB.GZFD not found; skipping Legion fan control");
+        }
+        return false;
+    }
+    return true;
+}
+
 // \_SB.GZFD.<name>(0, method, buffer); the caller releases *result
 bool gzfd(const char *name, uint32_t method, const void *buf, unsigned len, OSObject **result) {
-    if (!gGzfd) {
-        gGzfd = OSDynamicCast(IOACPIPlatformDevice, IORegistryEntry::fromPath("IOACPIPlane:/_SB/GZFD"));
-        if (!gGzfd) return false;
-    }
+    if (!ensureGzfd()) return false;
     OSObject *params[3] = {OSNumber::withNumber(0ULL, 32), OSNumber::withNumber(method, 32), OSData::withBytes(buf, len)};
     IOReturn r = (params[0] && params[1] && params[2]) ? gGzfd->evaluateObject(name, result, params, 3)
                                                        : kIOReturnNoMemory;
@@ -294,6 +309,7 @@ bool wmaa(uint32_t method, uint32_t arg, uint32_t *out) {
 }
 
 void fan(int temp) {
+    if (!ensureGzfd()) { gFanState = -1; return; }
     uint32_t v = 0;
     if (wmaa(0x2D, 0, &v)) gPowerMode = (int)v;
     // a mode change notifies NPCF and the GPU; during the NVIDIA driver's display bring-up it kept the framebuffer
@@ -371,7 +387,8 @@ void tick(thread_call_param_t, thread_call_param_t) {
         if (!gHwp) mp_rendezvous_no_intrs(highestPerCpu, nullptr);
         gSchedSetupDone = schedSetup();
     }
-    if (gTicks++ % 5 == 0) fan(pkgTempC());
+    int temp = pkgTempC();
+    if (gTicks++ % 5 == 0 && !gGzfdAbsent) fan(temp);
     // sched
     if (gPsetPreferred) {
         if (gSched) {
@@ -405,7 +422,6 @@ void tick(thread_call_param_t, thread_call_param_t) {
         gHwpApplied = 0;
     }
     // package power over the last tick, from the energy counter
-    int temp = pkgTempC();
     uint64_t unit = rdmsr64(kMsrRaplUnit), nowAbs, ns;
     uint32_t energy = (uint32_t)rdmsr64(kMsrPkgEnergy);
     clock_get_uptime(&nowAbs);
