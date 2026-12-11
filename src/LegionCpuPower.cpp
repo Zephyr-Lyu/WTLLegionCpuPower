@@ -3,7 +3,7 @@
 // LegionCpuPower: lets the Core Ultra 9 275HX (Arrow Lake-HX) in the Legion 5 15IAX10 run at its real clocks and power
 // under macOS 26.
 //
-// Three switches, all on at boot (boot-args -legioncpunohwp / -legioncpunopl / -legioncpunofan turn one off) and switchable at
+// Three switches, all on at boot (boot-args -legioncpunohwp / -legioncpunopl / -legioncpunoguard / -legioncpunofan / -legioncpunosched turn one off) and switchable at
 // runtime (sudo sysctl -w debug.legioncpu.<name>=0|1):
 //
 // hwp  XCPM writes IA32_HWP_REQUEST (0x774) with min/max in 100 MHz ratios (max 54 = 5.4 GHz from MSR 0x1AD). On Arrow
@@ -423,10 +423,12 @@ void tick(thread_call_param_t, thread_call_param_t) {
         gHotSeconds = temp >= 100 ? gHotSeconds + 1 : 0;
         if (gHotSeconds >= 60) {
             int from = gCapW ? gCapW : gPkgW;
-            gCapW = max(45, from - 10);
-            gHotSeconds = 0;
-            gHolds++;
-            SYSLOG("lcp", "package %d C for a minute at %d W: power limit capped at %d W", temp, gPkgW, gCapW);
+            if (from > 0) {
+                gCapW = max(45, from - 10);
+                gHotSeconds = 0;
+                gHolds++;
+                SYSLOG("lcp", "package %d C for a minute at %d W: power limit capped at %d W", temp, gPkgW, gCapW);
+            }
         }
         if (gCapW) {
             gCoolSeconds = (temp >= 0 && temp < 90) ? gCoolSeconds + 1 : 0;
@@ -524,6 +526,7 @@ void pluginStart() {
     if (!gCpuOk) gHwp = gPl = 0;
     if (checkKernelArgument("-legioncpunohwp")) gHwp = 0;
     if (checkKernelArgument("-legioncpunopl")) gPl = 0;
+    if (checkKernelArgument("-legioncpunoguard")) gGuard = 0;
     if (checkKernelArgument("-legioncpunofan")) gFan = 0;
     if (checkKernelArgument("-legioncpunosched") || !gCpuOk) gSched = 0;
     SYSLOG("lcp", "start, cpu %s", gCpuOk ? "Arrow Lake" : "not Arrow Lake: switches stay off");

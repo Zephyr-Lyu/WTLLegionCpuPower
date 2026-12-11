@@ -69,7 +69,7 @@ Both fixes are on at boot. They can be changed at runtime, and a reboot always r
 
 Example: `sudo sysctl -w debug.legioncpu.pl=0`.
 
-Boot-args: `-legioncpunohwp`, `-legioncpunopl` and `-legioncpunosched` turn one part off, `-legioncpuoff` disables the
+Boot-args: `-legioncpunohwp`, `-legioncpunopl`, `-legioncpunoguard` and `-legioncpunosched` turn one part off, `-legioncpuoff` disables the
 plugin. `-legioncpunofan` only sets the fan mode to auto, which is already the default at boot, so it changes nothing
 unless something sets a fan mode later.
 
