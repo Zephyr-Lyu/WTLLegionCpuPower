@@ -529,6 +529,10 @@ void pluginStart() {
     if (checkKernelArgument("-legioncpunoguard")) gGuard = 0;
     if (checkKernelArgument("-legioncpunofan")) gFan = 0;
     if (checkKernelArgument("-legioncpunosched") || !gCpuOk) gSched = 0;
+    int hwpCheckArg = gHwpCheck;
+    if (lilu_get_boot_args("legioncpuhwpcheck", &hwpCheckArg, sizeof(hwpCheckArg)) &&
+        hwpCheckArg >= 0 && hwpCheckArg <= 86400)
+        gHwpCheck = hwpCheckArg;
     SYSLOG("lcp", "start, cpu %s", gCpuOk ? "Arrow Lake" : "not Arrow Lake: switches stay off");
     sysctl_register_oid(&sysctl__debug_legioncpu);
     sysctl_register_oid(&sysctl__debug_legioncpu_hwp);
